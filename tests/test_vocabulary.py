@@ -152,3 +152,18 @@ def test_bad_row_does_not_change_running_config(window, heard):
     assert window.cfg.initial_prompt == Config().initial_prompt
     assert window.cfg.replacements == {}
     assert "Replacement 2" in window.note.configure.call_args.kwargs["text"]
+
+
+def test_startup_registry_error_is_shown_and_the_checkbox_follows_the_registry(window, monkeypatch):
+    settings = sys.modules["whisperkey.ui.settings"]
+    window.vars["start_with_windows"] = field(True)
+    window.vars["start_with_windows"].set = Mock()
+    window.app.set_start_with_windows.side_effect = OSError("access denied")
+    # The write failed, so the registry still says off.
+    monkeypatch.setattr(settings, "starts_with_windows", lambda: False)
+    window.save()
+    window.cfg.save.assert_called_once()
+    text = window.note.configure.call_args.kwargs["text"]
+    assert "access denied" in text
+    assert text != "Saved"
+    window.vars["start_with_windows"].set.assert_called_once_with(False)

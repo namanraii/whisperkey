@@ -425,7 +425,17 @@ class SettingsWindow:
                     cfg.tts_key, cfg.tts_prev_key, cfg.tts_next_key) != old_keys,
         )
         # After validation. A rejected Save must not add or remove the startup entry.
-        self.app.set_start_with_windows(bool(self.vars["start_with_windows"].get()))
+        try:
+            self.app.set_start_with_windows(bool(self.vars["start_with_windows"].get()))
+        except OSError as exc:
+            # A policy can block the Run key. The registry stays as it was, so the
+            # box goes back to what the registry says instead of the failed choice.
+            self.vars["start_with_windows"].set(starts_with_windows())
+            self.note.configure(
+                text=f"Saved, but Start with Windows could not be changed: {exc}",
+                fg=T.FAIL,
+            )
+            return
         self.note.configure(text="Saved", fg=T.DONE)
 
     def close(self) -> None:

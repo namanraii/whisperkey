@@ -112,3 +112,37 @@ def test_launch_command_uses_the_running_interpreter(monkeypatch):
     monkeypatch.setattr(sys, "executable", r"D:\tools\python.exe")
     command = launch_command(isfile=lambda path: path == r"D:\tools\pythonw.exe")
     assert command == subprocess.list2cmdline([r"D:\tools\pythonw.exe", "-m", "whisperkey"])
+
+
+def test_a_clone_starts_the_silent_batch_file_next_to_src(registry, monkeypatch):
+    # pip install -r requirements.txt leaves whisperkey out of .venv, so the Run
+    # key has to go through whisperkey-silent.bat, which sets PYTHONPATH to src.
+    module = r"C:\Users\me\My Apps\whisperkey\src\whisperkey\startup.py"
+    bat = r"C:\Users\me\My Apps\whisperkey\whisperkey-silent.bat"
+    monkeypatch.setattr("whisperkey.startup.__file__", module)
+    set_enabled(True, registry=registry, executable=r"C:\Python311\python.exe",
+                isfile=lambda path: True)
+    assert registry.values["whisperkey"] == subprocess.list2cmdline([bat])
+    assert registry.values["whisperkey"].startswith('"')
+
+
+def test_a_pip_install_keeps_the_interpreter_command(registry, monkeypatch):
+    module = (r"C:\Users\me\AppData\Local\Programs\Python\Python311"
+              r"\Lib\site-packages\whisperkey\startup.py")
+    monkeypatch.setattr("whisperkey.startup.__file__", module)
+    exe = r"C:\Users\me\AppData\Local\Programs\Python\Python311\python.exe"
+    silent = r"C:\Users\me\AppData\Local\Programs\Python\Python311\pythonw.exe"
+    # Even a stray batch file beside site-packages is not a clone layout.
+    set_enabled(True, registry=registry, executable=exe,
+                isfile=lambda path: True)
+    assert registry.values["whisperkey"] == subprocess.list2cmdline([silent, "-m", "whisperkey"])
+
+
+def test_a_src_folder_without_the_batch_file_keeps_the_interpreter_command(registry, monkeypatch):
+    module = r"C:\checkout\src\whisperkey\startup.py"
+    monkeypatch.setattr("whisperkey.startup.__file__", module)
+    exe = r"C:\Python311\python.exe"
+    set_enabled(True, registry=registry, executable=exe,
+                isfile=lambda path: path == r"C:\Python311\pythonw.exe")
+    assert registry.values["whisperkey"] == subprocess.list2cmdline(
+        [r"C:\Python311\pythonw.exe", "-m", "whisperkey"])

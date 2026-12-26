@@ -8,6 +8,8 @@ from __future__ import annotations
 import os
 import subprocess
 import sys
+from ntpath import basename as basename_windows
+from ntpath import dirname as dirname_windows
 from ntpath import join as join_windows
 from ntpath import split as split_windows
 
@@ -24,10 +26,16 @@ def _registry():
 def launch_command(executable: str | None = None, *, isfile=os.path.isfile) -> str:
     """The command Windows runs at sign-in, quoted the way CreateProcess expects.
 
-    ``pythonw.exe`` beside the running interpreter keeps the console closed,
-    the same way whisperkey-silent.bat does. A cloned checkout and a pip
-    install both work because the path is the interpreter that is running now.
+    A clone runs whisperkey-silent.bat, which puts src on PYTHONPATH and starts
+    pythonw.exe without a console. A pip install uses ``pythonw.exe`` beside the
+    running interpreter, which keeps the console closed the same way.
     """
+    bat = _clone_launcher(isfile)
+    if bat is not None:
+        # A clone started with pip install -r requirements.txt does not install
+        # the package, so "-m whisperkey" fails unless PYTHONPATH points at src.
+        # whisperkey-silent.bat sets that and starts pythonw without a console.
+        return subprocess.list2cmdline([bat])
     exe = executable or sys.executable
     # ntpath, so "C:\Program Files\python.exe" is still split when a test runs
     # on another system. Windows itself accepts the path this builds.
@@ -37,6 +45,21 @@ def launch_command(executable: str | None = None, *, isfile=os.path.isfile) -> s
         if isfile(silent):
             exe = silent
     return subprocess.list2cmdline([exe, "-m", "whisperkey"])
+
+
+def _clone_launcher(isfile) -> str | None:
+    """whisperkey-silent.bat when this module runs from <clone>/src/whisperkey."""
+    package_dir = dirname_windows(__file__)
+    src_dir = dirname_windows(package_dir)
+    if basename_windows(src_dir).lower() != "src":
+        return None
+    root = dirname_windows(src_dir)
+    bat = join_windows(root, "whisperkey-silent.bat")
+    # ntpath.join adds a backslash; a path written with forward slashes keeps them
+    # so the check also works when the tests run on another system.
+    if "/" in root and "\\" not in root:
+        bat = bat.replace("\\", "/")
+    return bat if isfile(bat) else None
 
 
 def enabled(registry=None) -> bool:
