@@ -308,6 +308,45 @@ def test_a_queued_retry_is_dropped_when_a_newer_failure_replaces_it(app):
     assert app._failed_job[0] is second
 
 
+class _AmbiguousTruth:
+    """What numpy hands back from ``array == "retry"``: asking for a bool raises."""
+
+    def __bool__(self):
+        raise ValueError("The truth value of an array with more than one element is ambiguous")
+
+
+class _ArrayLikeAudio:
+    """Stands in for a numpy recording without needing numpy in CI."""
+
+    def __eq__(self, other):
+        return _AmbiguousTruth()
+
+    __hash__ = None
+
+
+def test_worker_handles_a_dictation_and_a_retry_with_array_like_audio(app):
+    app.cfg.output_target = "paste"
+    app.cfg.voice_target = ""
+    audio = _ArrayLikeAudio()
+    app.engine.transcribe.side_effect = [
+        RuntimeError("gpu reset"), app.engine.transcribe.return_value,
+    ]
+    # A normal dictation: job[0] is the recording, not the "retry" marker.
+    app.jobs.put((audio, False, False, False, False))
+    app.jobs.put((None, False, False, False, False))
+    app._worker()
+    app._fail.assert_called_once_with("transcription failed: gpu reset")
+    assert app._failed_job[0] is audio
+
+    app.retry_last()
+    app.jobs.put((None, False, False, False, False))
+    app._worker()
+    assert app.engine.transcribe.call_count == 2
+    assert app.engine.transcribe.call_args_list[1].args[0] is audio
+    assert app._failed_job is None
+    assert app.last_text == "hello"
+
+
 def test_repaste_uses_configured_shortcuts(app_module, app):
     app.cfg.hotkey, app.cfg.lang_key, app.cfg.repaste_key = "ctrl+f12", "f4", "alt+f6"
     app.last_text = "again"

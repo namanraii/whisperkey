@@ -568,7 +568,7 @@ class App:
             if isinstance(job, str):
                 self._repaste(job)
                 continue
-            if isinstance(job, tuple) and job[0] == "retry":
+            if isinstance(job, tuple) and isinstance(job[0], str) and job[0] == "retry":
                 _, token, audio, copy_only, voice, spoken_stop = job
                 # Cleared, or a newer failure replaced it, while this sat in the queue.
                 if self._failed_job is None or token != self._failed_token:
