@@ -128,6 +128,16 @@ class EngineProxy:
             # Published before the wait so quit can end this child without
             # taking the lock start() holds until the model answers.
             self._starting = proc
+            if self._abandoned(generation):
+                # Quit or unload landed after the child started but before it
+                # was published, so _abandon_start() could not see it to end it.
+                self._finish_starting(proc)
+                parent.close()
+                if proc.is_alive():
+                    proc.terminate()
+                _join_worker(proc)
+                self._cpu_fallback = fallback_before
+                return
             try:
                 reply = self._receive(parent, starting_proc=proc)
             except (EOFError, OSError) as exc:
@@ -260,7 +270,17 @@ class EngineProxy:
         lang = language if language is not None else self.cfg.language
         audio_sec = len(audio) / self.cfg.samplerate
         with self._lock:
-            self.start()
+            while True:
+                self.start()
+                if self._conn is not None:
+                    break
+                # start() returns quietly when quit or unload abandoned the
+                # load. Quitting ends the dictation; unloading only drops the
+                # model, so load it again instead of losing the dictation.
+                if self._stop.is_set():
+                    raise RuntimeError(
+                        "WhisperKey closed while the engine was loading the model"
+                    )
             try:
                 self._conn.send(("job", audio, lang))
                 reply = self._receive(self._conn)
